@@ -402,7 +402,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '41.0',
+    'state': '41.999',
   })
 # ---
 # name: test_all_entities[sensor.nymo_saved_this_week-entry]
@@ -460,7 +460,7 @@
     'last_changed': <ANY>,
     'last_reported': <ANY>,
     'last_updated': <ANY>,
-    'state': '9.0',
+    'state': '9.8',
   })
 # ---
 # name: test_all_entities[sensor.nymo_saved_today-entry]

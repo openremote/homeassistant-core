@@ -56,8 +56,8 @@ def _is_fresh(status: LocalStatus, age: int | None) -> bool:
 
 
 def _kilowatt_hours(watt_hours: int) -> float:
-    """Convert Wh to whole kWh, rounded down like the Sensorbox reports them to the cloud."""
-    return float(watt_hours // 1000)
+    """Convert Wh to kWh, the unit of the cloud integration."""
+    return watt_hours / 1000
 
 
 class SolyxEnergyLocalCoordinator(DataUpdateCoordinator[SolyxEnergyData]):
