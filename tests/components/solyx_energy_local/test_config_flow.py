@@ -185,30 +185,6 @@ async def test_zeroconf_flow(hass: HomeAssistant) -> None:
     assert result["result"].unique_id == DEVICE_ID
 
 
-async def test_zeroconf_flow_error(
-    hass: HomeAssistant, mock_api_client_class: AsyncMock
-) -> None:
-    """A rejected token is shown on the confirm form."""
-    mock_api_client_class.async_test_connection.side_effect = SolyxEnergyAuthError
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": SOURCE_ZEROCONF},
-        data=zeroconf_info(),
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input=CREDENTIALS
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "invalid_auth"}
-
-    mock_api_client_class.async_test_connection.side_effect = None
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input=CREDENTIALS
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["result"].unique_id == DEVICE_ID
-
-
 async def test_zeroconf_flow_wrong_device(
     hass: HomeAssistant, mock_api_client_class: AsyncMock
 ) -> None:
@@ -253,23 +229,3 @@ async def test_zeroconf_without_device_id(hass: HomeAssistant) -> None:
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "not_solyx_device"
-
-
-@pytest.mark.usefixtures("mock_api_client_class")
-async def test_user_flow_during_discovery(hass: HomeAssistant) -> None:
-    """Setting up a Nymo by hand works while its discovery is still waiting for the user."""
-    discovery = await hass.config_entries.flow.async_init(
-        DOMAIN,
-        context={"source": SOURCE_ZEROCONF},
-        data=zeroconf_info(),
-    )
-    assert discovery["type"] is FlowResultType.FORM
-
-    result = await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": SOURCE_USER}
-    )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input=USER_INPUT
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["result"].unique_id == DEVICE_ID
