@@ -12,6 +12,7 @@ from solyx_energy_local_api.exceptions import (
 )
 
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DATA_INTERVAL_SECONDS, DOMAIN, STALE_AFTER_SECONDS
@@ -90,11 +91,9 @@ class SolyxEnergyLocalCoordinator(DataUpdateCoordinator[SolyxEnergyData]):
         """Read the device info, which does not change while the Sensorbox runs."""
         try:
             self.info = await self.api_client.async_get_info()
-        except (
-            SolyxEnergyAuthError,
-            SolyxEnergyCertificateError,
-            SolyxEnergyDataError,
-        ) as err:
+        except (SolyxEnergyAuthError, SolyxEnergyCertificateError) as err:
+            raise ConfigEntryError(f"Auth error: {err}") from err
+        except SolyxEnergyDataError as err:
             raise UpdateFailed(f"API error: {err}") from err
 
     @override
@@ -103,11 +102,10 @@ class SolyxEnergyLocalCoordinator(DataUpdateCoordinator[SolyxEnergyData]):
         try:
             _LOGGER.debug("Retrieving the status from the Sensorbox")
             status = await self.api_client.async_get_status()
-        except (
-            SolyxEnergyAuthError,
-            SolyxEnergyCertificateError,
-            SolyxEnergyDataError,
-        ) as err:
+        except (SolyxEnergyAuthError, SolyxEnergyCertificateError) as err:
+            # Only new credentials fix this; the user removes the entry and adds it again.
+            raise ConfigEntryError(f"Auth error: {err}") from err
+        except SolyxEnergyDataError as err:
             raise UpdateFailed(f"API error: {err}") from err
 
         # Values the Sensorbox read too long ago, or not at all yet, are unknown.

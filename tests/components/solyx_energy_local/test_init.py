@@ -1,6 +1,6 @@
 """Tests for the Solyx Energy Local integration setup and unload.
 
-These drive the real HA config-entry lifecycle (setup, unload, retry)
+These drive the real HA config-entry lifecycle (setup, unload, retry, auth errors)
 with the API client mocked at the class level, so no network calls are made.
 """
 
@@ -39,28 +39,44 @@ async def test_load_unload_config_entry(
     assert init_integration.state is ConfigEntryState.NOT_LOADED
 
 
-@pytest.mark.parametrize(
-    "api_error",
-    [
-        pytest.param(SolyxEnergyDataError, id="unreachable"),
-        pytest.param(SolyxEnergyAuthError, id="rejected_token"),
-        pytest.param(SolyxEnergyCertificateError, id="changed_certificate"),
-    ],
-)
 async def test_config_entry_not_ready(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_api_client_class: AsyncMock,
-    api_error: type[Exception],
 ) -> None:
-    """Setup is retried when the Sensorbox cannot be reached or does not accept the credentials."""
-    mock_api_client_class.async_get_status.side_effect = api_error
+    """An unreachable Sensorbox schedules a retry instead of failing the entry."""
+    mock_api_client_class.async_get_status.side_effect = SolyxEnergyDataError
 
     mock_config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
     assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+@pytest.mark.parametrize(
+    "api_error",
+    [
+        pytest.param(SolyxEnergyAuthError, id="rejected_token"),
+        pytest.param(SolyxEnergyCertificateError, id="changed_certificate"),
+    ],
+)
+@pytest.mark.parametrize("method", ["async_get_info", "async_get_status"])
+async def test_config_entry_auth_error(
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    mock_api_client_class: AsyncMock,
+    method: str,
+    api_error: type[Exception],
+) -> None:
+    """A rejected token or changed certificate fails setup instead of retrying."""
+    getattr(mock_api_client_class, method).side_effect = api_error
+
+    mock_config_entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(mock_config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR
 
 
 async def test_device_info(
