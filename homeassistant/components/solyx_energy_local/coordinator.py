@@ -12,7 +12,6 @@ from solyx_energy_local_api.exceptions import (
 )
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .const import DATA_INTERVAL_SECONDS, DOMAIN, STALE_AFTER_SECONDS
@@ -43,11 +42,6 @@ class SolyxEnergyData:
     saved_today: float | None
 
 
-def _kilowatt_hours(watt_hours: int) -> float:
-    """Convert Wh to whole kWh, rounded down like the Sensorbox reports them to the cloud."""
-    return float(watt_hours // 1000)
-
-
 def _is_fresh(status: LocalStatus, age: int | None) -> bool:
     """Whether the Sensorbox read the values recently from a Nymo that is connected.
 
@@ -61,34 +55,9 @@ def _is_fresh(status: LocalStatus, age: int | None) -> bool:
     )
 
 
-def to_cloud_values(status: LocalStatus) -> SolyxEnergyData:
-    """Map the local status to the values and units the Solyx Energy cloud reports.
-
-    Stale values are None.
-    """
-    nymo_fresh = _is_fresh(status, status.nymo.age)
-    boiler = status.nymo.boiler if nymo_fresh else None
-    grid = status.nymo.grid if nymo_fresh else None
-    savings = status.savings
-    if savings and not _is_fresh(status, savings.age):
-        savings = None
-    settings = status.settings
-    if settings and not _is_fresh(status, settings.age):
-        settings = None
-    legionella = settings.legionella if settings else None
-    return SolyxEnergyData(
-        boiler_current=boiler.current if boiler else None,
-        boiler_power=float(boiler.power) if boiler else None,
-        boiler_voltage=float(boiler.voltage) if boiler else None,
-        days_since_maximum_temperature=(
-            float(legionella.days_since_max_temperature) if legionella else None
-        ),
-        grid_power=float(grid.power) if grid else None,
-        legionella_days=float(legionella.interval_days) if legionella else None,
-        saved_this_month=_kilowatt_hours(savings.this_month) if savings else None,
-        saved_this_week=_kilowatt_hours(savings.this_week) if savings else None,
-        saved_today=float(savings.today) if savings else None,
-    )
+def _kilowatt_hours(watt_hours: int) -> float:
+    """Convert Wh to whole kWh, rounded down like the Sensorbox reports them to the cloud."""
+    return float(watt_hours // 1000)
 
 
 class SolyxEnergyLocalCoordinator(DataUpdateCoordinator[SolyxEnergyData]):
@@ -121,19 +90,48 @@ class SolyxEnergyLocalCoordinator(DataUpdateCoordinator[SolyxEnergyData]):
         """Read the device info, which does not change while the Sensorbox runs."""
         try:
             self.info = await self.api_client.async_get_info()
-        except (SolyxEnergyAuthError, SolyxEnergyCertificateError) as err:
-            raise ConfigEntryAuthFailed(f"Auth error: {err}") from err
-        except SolyxEnergyDataError as err:
+        except (
+            SolyxEnergyAuthError,
+            SolyxEnergyCertificateError,
+            SolyxEnergyDataError,
+        ) as err:
             raise UpdateFailed(f"API error: {err}") from err
 
     @override
     async def _async_update_data(self) -> SolyxEnergyData:
-        """Fetch the status from the Sensorbox and map it to the entity values."""
+        """Fetch the status from the Sensorbox and map it to the values of the cloud integration."""
         try:
             _LOGGER.debug("Retrieving the status from the Sensorbox")
             status = await self.api_client.async_get_status()
-        except (SolyxEnergyAuthError, SolyxEnergyCertificateError) as err:
-            raise ConfigEntryAuthFailed(f"Auth error: {err}") from err
-        except SolyxEnergyDataError as err:
+        except (
+            SolyxEnergyAuthError,
+            SolyxEnergyCertificateError,
+            SolyxEnergyDataError,
+        ) as err:
             raise UpdateFailed(f"API error: {err}") from err
-        return to_cloud_values(status)
+
+        # Values the Sensorbox read too long ago, or not at all yet, are unknown.
+        nymo_fresh = _is_fresh(status, status.nymo.age)
+        boiler = status.nymo.boiler if nymo_fresh else None
+        grid = status.nymo.grid if nymo_fresh else None
+        savings = status.savings
+        if savings and not _is_fresh(status, savings.age):
+            savings = None
+        settings = status.settings
+        if settings and not _is_fresh(status, settings.age):
+            settings = None
+        legionella = settings.legionella if settings else None
+
+        return SolyxEnergyData(
+            boiler_current=boiler.current if boiler else None,
+            boiler_power=float(boiler.power) if boiler else None,
+            boiler_voltage=float(boiler.voltage) if boiler else None,
+            days_since_maximum_temperature=(
+                float(legionella.days_since_max_temperature) if legionella else None
+            ),
+            grid_power=float(grid.power) if grid else None,
+            legionella_days=float(legionella.interval_days) if legionella else None,
+            saved_this_month=_kilowatt_hours(savings.this_month) if savings else None,
+            saved_this_week=_kilowatt_hours(savings.this_week) if savings else None,
+            saved_today=float(savings.today) if savings else None,
+        )

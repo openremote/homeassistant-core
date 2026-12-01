@@ -1,6 +1,6 @@
 """Tests for the Solyx Energy Local integration setup and unload.
 
-These drive the real HA config-entry lifecycle (setup, unload, retry, auth errors)
+These drive the real HA config-entry lifecycle (setup, unload, retry)
 with the API client mocked at the class level, so no network calls are made.
 """
 
@@ -42,33 +42,19 @@ async def test_load_unload_config_entry(
 @pytest.mark.parametrize(
     "api_error",
     [
+        pytest.param(SolyxEnergyDataError, id="unreachable"),
         pytest.param(SolyxEnergyAuthError, id="rejected_token"),
         pytest.param(SolyxEnergyCertificateError, id="changed_certificate"),
     ],
 )
-async def test_config_entry_auth_failure(
+async def test_config_entry_not_ready(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_api_client_class: AsyncMock,
     api_error: type[Exception],
 ) -> None:
-    """A rejected token or changed certificate fails setup instead of retrying."""
+    """Setup is retried when the Sensorbox cannot be reached or does not accept the credentials."""
     mock_api_client_class.async_get_status.side_effect = api_error
-
-    mock_config_entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(mock_config_entry.entry_id)
-    await hass.async_block_till_done()
-
-    assert mock_config_entry.state is ConfigEntryState.SETUP_ERROR
-
-
-async def test_config_entry_not_ready(
-    hass: HomeAssistant,
-    mock_config_entry: MockConfigEntry,
-    mock_api_client_class: AsyncMock,
-) -> None:
-    """An unreachable Sensorbox schedules a retry instead of hard-failing the entry."""
-    mock_api_client_class.async_get_status.side_effect = SolyxEnergyDataError
 
     mock_config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(mock_config_entry.entry_id)
@@ -93,29 +79,16 @@ async def test_device_info(
     assert device.connections == {(CONNECTION_NETWORK_MAC, "10:20:ba:f5:d9:88")}
 
 
-@pytest.mark.parametrize(
-    ("api_error", "state"),
-    [
-        pytest.param(
-            SolyxEnergyAuthError, ConfigEntryState.SETUP_ERROR, id="rejected_token"
-        ),
-        pytest.param(
-            SolyxEnergyDataError, ConfigEntryState.SETUP_RETRY, id="unreachable"
-        ),
-    ],
-)
 async def test_device_info_unavailable(
     hass: HomeAssistant,
     mock_config_entry: MockConfigEntry,
     mock_api_client_class: AsyncMock,
-    api_error: type[Exception],
-    state: ConfigEntryState,
 ) -> None:
-    """Setup fails the same way when the device info cannot be read at startup."""
-    mock_api_client_class.async_get_info.side_effect = api_error
+    """Setup is retried when the device info cannot be read at startup."""
+    mock_api_client_class.async_get_info.side_effect = SolyxEnergyDataError
 
     mock_config_entry.add_to_hass(hass)
     await hass.config_entries.async_setup(mock_config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert mock_config_entry.state is state
+    assert mock_config_entry.state is ConfigEntryState.SETUP_RETRY
