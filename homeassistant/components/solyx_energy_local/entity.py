@@ -36,14 +36,16 @@ class SolyxNymoEntity(CoordinatorEntity[SolyxEnergyLocalCoordinator]):
         self._attr_unique_id = f"{device_id}-{description.key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, device_id)},
+            # The device ID is the Wi-Fi MAC of the Sensorbox; it links the device to its
+            # network entry.
+            connections=(
+                {(CONNECTION_NETWORK_MAC, format_mac(device_id))}
+                if _MAC_PATTERN.fullmatch(device_id)
+                else set()
+            ),
             name="Nymo",
             manufacturer="Solyx Energy",
             model="Nymo",
             serial_number=device_id,
             sw_version=coordinator.info.firmware_version if coordinator.info else None,
         )
-        # The device ID is the Wi-Fi MAC of the Sensorbox; it links the device to its network entry.
-        if _MAC_PATTERN.fullmatch(device_id):
-            self._attr_device_info["connections"] = {
-                (CONNECTION_NETWORK_MAC, format_mac(device_id))
-            }
